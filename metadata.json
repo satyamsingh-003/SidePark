@@ -1,0 +1,6 @@
+{
+  "name": "SidePark AI",
+  "description": "AI-powered smart parking discovery and private parking-sharing platform for Nagpur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
