@@ -268,34 +268,6 @@ export function BookingModal({
 
     setSubmitting(true);
     try {
-      // Server-side schedule, operating-hours, vehicle & conflict validation
-      const checkRes = await fetch('/api/bookings/validate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          listingId: listing.id,
-          date,
-          startTime,
-          endTime,
-          vehicleType,
-          availableDays: listing.availableDays,
-          timeSlots: listing.timeSlots,
-          supportedVehicleTypes: listing.supportedVehicleTypes,
-          legacyVehicleType: listing.vehicleType,
-          pricePerHour: listing.pricePerHour,
-          pricePerDay: listing.pricePerDay,
-          totalSpaces: listing.totalSpaces,
-          existingBookings,
-          slotLocks,
-        }),
-      });
-      const checkData = await checkRes.json();
-      if (!checkRes.ok) {
-        setErrorMsg(checkData.error || 'Schedule validation failed.');
-        setSubmitting(false);
-        return;
-      }
-
       const result = await createBookingRequest({
         listing,
         driverId: user.uid,

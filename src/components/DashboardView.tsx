@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { sendEmailVerification, sendPasswordResetEmail } from 'firebase/auth';
 import {
   AlertCircle,
   Ban,
@@ -52,6 +51,8 @@ import {
   completeBookingAtomic,
   completeSimulatedBookingPayment,
   deleteOwnerListing,
+  demoSendPasswordReset,
+  demoVerifyCurrentUserEmail,
   downloadAdminCsvViaApi,
   ensureUserProfile,
   expireStalePendingBookings,
@@ -70,8 +71,6 @@ import {
   fetchPrivateListingAccess,
   fetchUserOwnerApplication,
   fetchUserPayments,
-  FIREBASE_CONFIG_MISSING_ERROR,
-  isFirebaseConfigured,
   markNotificationRead,
   ownerChangeListingStatus,
   ownerRespondToBooking,
@@ -567,13 +566,14 @@ export function DashboardView({
   };
 
   const handleResendVerification = async () => {
-    if (!isFirebaseConfigured || !auth?.currentUser) return;
+    if (!auth.currentUser) return;
     setErrorMessage(null);
     setStatusMessage(null);
     setVerifyingEmail(true);
     try {
-      await sendEmailVerification(auth.currentUser);
-      setStatusMessage(`Verification email sent to ${user.email}. Check your inbox and click the link.`);
+      const updated = await demoVerifyCurrentUserEmail();
+      if (updated) onUserUpdated(updated);
+      setStatusMessage(`Demo email marked verified for ${user.email}. Your account status is now Active.`);
     } catch (err) {
       setErrorMessage(formatFirebaseAuthError(err, 'email'));
     } finally {
@@ -582,15 +582,11 @@ export function DashboardView({
   };
 
   const handleRefreshVerificationStatus = async () => {
-    if (!isFirebaseConfigured || !auth?.currentUser) return;
+    if (!auth.currentUser) return;
     setErrorMessage(null);
     setStatusMessage(null);
     setVerifyingEmail(true);
     try {
-      await auth.currentUser.reload();
-      if (auth.currentUser.emailVerified) {
-        await auth.currentUser.getIdToken(true);
-      }
       const refreshed = await ensureUserProfile({
         uid: auth.currentUser.uid,
         fullName: auth.currentUser.displayName || user.fullName,
@@ -600,9 +596,9 @@ export function DashboardView({
       });
       onUserUpdated(refreshed);
       setStatusMessage(
-        auth.currentUser.emailVerified
+        refreshed.emailVerified
           ? 'Email address verified! Your account status is now Active.'
-          : 'Email is still unverified. Please click the verification link sent to your inbox.'
+          : 'Email is still unverified. Click "Resend Verification Email" to verify in demo mode.'
       );
     } catch (err) {
       setErrorMessage(formatFirebaseAuthError(err, 'email'));
@@ -614,13 +610,9 @@ export function DashboardView({
   const handleSendResetFromSettings = async () => {
     setErrorMessage(null);
     setStatusMessage(null);
-    if (!isFirebaseConfigured || !auth) {
-      setErrorMessage(FIREBASE_CONFIG_MISSING_ERROR);
-      return;
-    }
     try {
-      await sendPasswordResetEmail(auth, user.email);
-      setStatusMessage(`Password reset email sent to ${user.email}.`);
+      await demoSendPasswordReset(user.email);
+      setStatusMessage(`Simulated password reset recorded for ${user.email}. Demo accounts use "demo123".`);
     } catch (err) {
       setErrorMessage(formatFirebaseAuthError(err, 'email'));
     }

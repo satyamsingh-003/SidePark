@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { ChevronDown, ChevronUp, Filter } from 'lucide-react';
 import { AIAssistantPanel } from './components/AIAssistantPanel';
 import { AuthDrawer, type AuthSuccessPayload } from './components/AuthDrawer';
@@ -18,6 +17,7 @@ import { SideParkShareModal } from './components/SideParkShareModal';
 import { DEMO_NAGPUR_LISTINGS } from './data/nagpurListings';
 import {
   auth,
+  demoSignOut,
   ensureUserProfile,
   expireStalePendingBookings,
   fetchApprovedReports,
@@ -26,9 +26,9 @@ import {
   fetchUserNotifications,
   fetchUserOwnerApplication,
   fetchVerifiedListings,
-  isFirebaseConfigured,
   isPendingSignup,
   markNotificationRead,
+  subscribeDemoAuth,
   testConnection,
   toggleSavedParking,
 } from './firebase/client';
@@ -132,13 +132,9 @@ function SideParkApp() {
     }
   }, []);
 
-  // Auth listener
+  // Local demo auth listener (persisted in localStorage)
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) {
-      setAuthReady(true);
-      return;
-    }
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+    const unsubscribe = subscribeDemoAuth(async (fbUser) => {
       if (!fbUser) {
         setUser(null);
         setDriverBookings([]);
@@ -265,9 +261,7 @@ function SideParkApp() {
   };
 
   const handleLogout = async () => {
-    if (isFirebaseConfigured && auth) {
-      await signOut(auth);
-    }
+    await demoSignOut();
     setAuthNotice(null);
     setAuthErrorNotice(null);
     setDashboardSection('overview');

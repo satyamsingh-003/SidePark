@@ -1,19 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  browserLocalPersistence,
-  browserSessionPersistence,
-  createUserWithEmailAndPassword,
-  RecaptchaVerifier,
-  sendEmailVerification,
-  sendPasswordResetEmail,
-  setPersistence,
-  signInWithEmailAndPassword,
-  signInWithPhoneNumber,
-  signInWithPopup,
-  updateProfile,
-  type ConfirmationResult,
-} from 'firebase/auth';
-import {
   AlertCircle,
   CheckCircle2,
   Eye,
@@ -28,14 +14,19 @@ import {
   X,
 } from 'lucide-react';
 import {
-  auth,
   beginPendingSignup,
+  demoSendPasswordReset,
+  demoSignInWithEmail,
+  demoSignInWithGoogle,
+  demoSignInWithPhone,
+  demoSignUpWithEmail,
   endPendingSignup,
-  ensureUserProfile,
-  FIREBASE_CONFIG_MISSING_ERROR,
-  googleProvider,
-  isFirebaseConfigured,
+  setDemoAuthPersistence,
 } from '../firebase/client';
+
+type DemoConfirmationResult = {
+  confirm: (code: string) => Promise<void>;
+};
 import type { UserProfile } from '../types/parking';
 import {
   formatFirebaseAuthError,
@@ -63,7 +54,7 @@ export function AuthDrawer({
   onClose,
   onAuthSuccess,
 }: AuthDrawerProps) {
-  const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
+  const recaptchaRef = useRef<{ clear: () => void } | null>(null);
 
   const [tab, setTab] = useState<'login' | 'signup'>(initialTab);
   const [showPassword, setShowPassword] = useState(false);
@@ -89,7 +80,7 @@ export function AuthDrawer({
   const [showPhoneMode, setShowPhoneMode] = useState(false);
   const [otpPhone, setOtpPhone] = useState('+91');
   const [otpCode, setOtpCode] = useState('');
-  const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
+  const [confirmationResult, setConfirmationResult] = useState<DemoConfirmationResult | null>(null);
 
   const clearRecaptcha = () => {
     if (recaptchaRef.current) {
@@ -128,15 +119,14 @@ export function AuthDrawer({
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
-    if (!isFirebaseConfigured || !auth) {
-      setErrorMsg(FIREBASE_CONFIG_MISSING_ERROR);
-      return;
-    }
     setLoading(true);
     try {
-      await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
-      await signInWithPopup(auth, googleProvider);
-      onAuthSuccess();
+      setDemoAuthPersistence(rememberMe);
+      const profile = await demoSignInWithGoogle();
+      onAuthSuccess({
+        notice: `Signed in as Demo Driver (${profile.fullName}). All actions are saved locally.`,
+        profile,
+      });
       onClose();
     } catch (err) {
       setErrorMsg(formatFirebaseAuthError(err, 'google'));
@@ -157,21 +147,17 @@ export function AuthDrawer({
       setErrorMsg(validation.error ?? 'Please enter valid login credentials.');
       return;
     }
-    if (!isFirebaseConfigured || !auth) {
-      setErrorMsg(FIREBASE_CONFIG_MISSING_ERROR);
-      return;
-    }
     setLoading(true);
     try {
-      await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
-      const cred = await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
-      const notice = !cred.user.emailVerified
-        ? 'Signed in! Please verify your email address from your profile or inbox to unlock full verification benefits.'
+      setDemoAuthPersistence(rememberMe);
+      const profile = await demoSignInWithEmail(loginEmail.trim(), loginPassword);
+      const notice = !profile.emailVerified
+        ? 'Signed in to demo session! You can mark your email verified from Dashboard → My Profile.'
         : undefined;
-      onAuthSuccess(notice ? { notice } : undefined);
+      onAuthSuccess({ notice, profile });
       onClose();
     } catch (err) {
-      setErrorMsg(formatFirebaseAuthError(err, 'email'));
+      setErrorMsg(err instanceof Error ? err.message : formatFirebaseAuthError(err, 'email'));
     } finally {
       setLoading(false);
     }
@@ -185,15 +171,11 @@ export function AuthDrawer({
       setErrorMsg(validation.error ?? 'Please enter a valid email address.');
       return;
     }
-    if (!isFirebaseConfigured || !auth) {
-      setErrorMsg(FIREBASE_CONFIG_MISSING_ERROR);
-      return;
-    }
     setLoading(true);
     try {
-      await sendPasswordResetEmail(auth, loginEmail.trim());
+      await demoSendPasswordReset(loginEmail.trim());
       setInfoMsg(
-        `Password reset link sent to ${loginEmail.trim()}. Check your inbox (and spam folder) to set a new password.`
+        `Simulated password reset recorded for ${loginEmail.trim()}. For pre-seeded demo accounts, use password "demo123".`
       );
     } catch (err) {
       setErrorMsg(formatFirebaseAuthError(err, 'email'));
@@ -224,47 +206,24 @@ export function AuthDrawer({
     const cleanEmail = signupEmail.trim();
     const cleanPhone = phone.trim();
 
-    if (!isFirebaseConfigured || !auth) {
-      setErrorMsg(FIREBASE_CONFIG_MISSING_ERROR);
-      return;
-    }
     setLoading(true);
     beginPendingSignup(cleanEmail);
     try {
-      await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
-      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, signupPassword);
-      await updateProfile(cred.user, { displayName: cleanName });
-
-      const createdProfile = await ensureUserProfile({
-        uid: cred.user.uid,
+      setDemoAuthPersistence(rememberMe);
+      const createdProfile = await demoSignUpWithEmail({
         fullName: cleanName,
-        email: cred.user.email || cleanEmail,
+        email: cleanEmail,
         phone: cleanPhone,
-        emailVerified: cred.user.emailVerified,
+        password: signupPassword,
       });
 
-      let verificationSent = false;
-      let verificationErrorMsg: string | undefined;
-      try {
-        await sendEmailVerification(cred.user);
-        verificationSent = true;
-      } catch (verifyErr) {
-        verificationSent = false;
-        verificationErrorMsg = formatFirebaseAuthError(verifyErr, 'email');
-      }
-
       onAuthSuccess({
-        notice: verificationSent
-          ? `Welcome to SidePark AI, ${cleanName}! A verification email was sent to ${cleanEmail}.`
-          : undefined,
-        errorNotice: !verificationSent
-          ? `Account created for ${cleanEmail}, but sending the verification email failed: ${verificationErrorMsg}. You can retry from Dashboard → My Profile.`
-          : undefined,
+        notice: `Welcome to SidePark AI, ${cleanName}! Your demo account is saved locally in this browser.`,
         profile: createdProfile,
       });
       onClose();
     } catch (err) {
-      setErrorMsg(formatFirebaseAuthError(err, 'email'));
+      setErrorMsg(err instanceof Error ? err.message : formatFirebaseAuthError(err, 'email'));
     } finally {
       endPendingSignup(cleanEmail);
       setLoading(false);
@@ -279,20 +238,25 @@ export function AuthDrawer({
       setErrorMsg('Enter phone number with country code, e.g. +919876543210.');
       return;
     }
-    if (!isFirebaseConfigured || !auth) {
-      setErrorMsg(FIREBASE_CONFIG_MISSING_ERROR);
-      return;
-    }
     setLoading(true);
     try {
       clearRecaptcha();
-      const verifier = new RecaptchaVerifier(auth, 'sidepark-recaptcha-container', {
-        size: 'invisible',
-      });
-      recaptchaRef.current = verifier;
-      const result = await signInWithPhoneNumber(auth, otpPhone.trim(), verifier);
+      const targetPhone = otpPhone.trim();
+      const result: DemoConfirmationResult = {
+        confirm: async (code: string) => {
+          if (code !== '123456') {
+            throw new Error('Invalid demo OTP. Enter 123456 to continue in prototype mode.');
+          }
+          setDemoAuthPersistence(rememberMe);
+          const profile = await demoSignInWithPhone(targetPhone);
+          onAuthSuccess({
+            notice: `Signed in via simulated OTP as ${profile.fullName}.`,
+            profile,
+          });
+        },
+      };
       setConfirmationResult(result);
-      setInfoMsg('OTP sent via SMS. Enter the 6-digit verification code below.');
+      setInfoMsg('Simulated OTP ready (demo code: 123456). Enter 123456 below to verify.');
     } catch (err) {
       clearRecaptcha();
       setErrorMsg(formatFirebaseAuthError(err, 'phone'));
@@ -312,10 +276,9 @@ export function AuthDrawer({
     setLoading(true);
     try {
       await confirmationResult.confirm(otpCode.trim());
-      onAuthSuccess();
       onClose();
     } catch (err) {
-      setErrorMsg(formatFirebaseAuthError(err, 'phone'));
+      setErrorMsg(err instanceof Error ? err.message : formatFirebaseAuthError(err, 'phone'));
     } finally {
       setLoading(false);
     }

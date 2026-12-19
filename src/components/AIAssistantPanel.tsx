@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth } from '../firebase/client';
+import { runLocalAssistantQuery } from '../demo/localAssistant';
 import type {
   AssistantChatMessage,
   AssistantChatTurn,
@@ -131,68 +132,37 @@ export function AIAssistantPanel({
     scrollToBottom();
 
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      const currentUser = auth?.currentUser ?? null;
-      const wantsBookings = isBookingAssistanceQuery(clean) && Boolean(user && currentUser);
-      let attachedBookings: Booking[] | undefined;
-
-      if (wantsBookings && currentUser) {
-        const idToken = await currentUser.getIdToken();
-        headers.Authorization = `Bearer ${idToken}`;
-        attachedBookings = driverBookings.slice(0, 10);
-      }
-
-      const res = await fetch('/api/ai-assistant', {
-        method: 'POST',
-        headers,
-        signal: AbortSignal.timeout(55000),
-        body: JSON.stringify({
-          query: clean,
-          listings,
-          destinationQuery,
-          history: historyTurns,
-          ...(attachedBookings ? { userBookings: attachedBookings } : {}),
-        }),
+      const wantsBookings = isBookingAssistanceQuery(clean) && Boolean(user && auth.currentUser);
+      const data = runLocalAssistantQuery({
+        query: clean,
+        listings,
+        destinationQuery,
+        userBookings: wantsBookings ? driverBookings.slice(0, 10) : [],
+        isSignedIn: Boolean(user && auth.currentUser),
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        const errMsg = data.error || 'AI Parking Assistant could not process your request.';
-        setLastFailedQuery(clean);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `err_${Date.now()}`,
-            role: 'assistant',
-            text: errMsg,
-            error: errMsg,
-            timestamp: new Date().toISOString(),
-          },
-        ]);
-      } else {
-        const recDetails: RankedListingCandidate[] = Array.isArray(data.recommendedDetails)
-          ? data.recommendedDetails
-          : [];
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            role: 'assistant',
-            text: data.answer,
-            timestamp: new Date().toISOString(),
-            languageDetected: data.languageDetected,
-            dataNote: data.dataNote,
-            recommendedListings: recDetails,
-            extractedFilters: data.extractedFilters,
-            shouldApplyFilters: Boolean(data.shouldApplyFilters),
-            suggestedFollowUps: Array.isArray(data.suggestedFollowUps)
-              ? data.suggestedFollowUps
-              : [],
-            hasNoExactMatches: Boolean(data.hasNoExactMatches),
-            bookingAssistanceUsed: Boolean(data.bookingAssistanceUsed),
-          },
-        ]);
-      }
+      const recDetails: RankedListingCandidate[] = Array.isArray(data.recommendedDetails)
+        ? data.recommendedDetails
+        : [];
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          role: 'assistant',
+          text: data.answer,
+          timestamp: new Date().toISOString(),
+          languageDetected: data.languageDetected,
+          dataNote: data.dataNote,
+          recommendedListings: recDetails,
+          extractedFilters: data.extractedFilters,
+          shouldApplyFilters: Boolean(data.shouldApplyFilters),
+          suggestedFollowUps: Array.isArray(data.suggestedFollowUps)
+            ? data.suggestedFollowUps
+            : [],
+          hasNoExactMatches: Boolean(data.hasNoExactMatches),
+          bookingAssistanceUsed: Boolean(data.bookingAssistanceUsed),
+        },
+      ]);
     } catch (err) {
       const errMsg =
         err instanceof Error ? err.message : 'Network error reaching AI Parking Assistant.';
